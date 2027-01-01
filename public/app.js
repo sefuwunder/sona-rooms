@@ -684,6 +684,140 @@ function freeSpot(r) {
   return { x: 0, z: r.depth / 2 - 0.8 };
 }
 
+
+/* ---------------- occlusion (z-order) ----------------
+   Avatars are DOM figures above the room canvas, so without this pass a
+   person standing BEHIND the table would paint over it. A second tiny
+   WebGL canvas sits above the avatars. For each avatar we scissor to its
+   screen rect, prime the depth buffer with an invisible quad at the
+   avatar's depth (colour mask off), then redraw the furniture: only
+   fragments closer to the camera than the avatar pass the depth test,
+   so furniture in front correctly covers the figure and furniture
+   behind it does not. */
+const occCanvas = $("occluders");
+const og = occCanvas.getContext("webgl", { antialias: true, alpha: true, powerPreference: "low-power" });
+const OVS = `attribute vec3 p; attribute vec3 n; attribute vec3 c;
+uniform mat4 mvp; varying vec3 vN; varying vec3 vC; varying vec3 vP;
+void main(){ vN=n; vC=c; vP=p; gl_Position=mvp*vec4(p,1.0); }`;
+const OFS = `precision mediump float;
+uniform vec3 amb; uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 lampPos; uniform vec3 lampCol;
+varying vec3 vN; varying vec3 vC; varying vec3 vP;
+void main(){
+  vec3 n = normalize(vN);
+  float dif = max(dot(n, normalize(sunDir)), 0.0);
+  vec3 ld = lampPos - vP; float dist = length(ld);
+  float lamp = max(dot(n, ld / max(dist, 0.001)), 0.0) / (1.0 + dist * dist * 0.55);
+  gl_FragColor = vec4(vC * (amb + sunCol * dif + lampCol * lamp), 1.0);
+}`;
+let occProg = null, occBuf = null, occCount = 0, occKey = "", OCC = {}, OUNI = {};
+if (og) {
+  const sh = (type, src) => { const x = og.createShader(type); og.shaderSource(x, src); og.compileShader(x); return x; };
+  occProg = og.createProgram();
+  og.attachShader(occProg, sh(og.VERTEX_SHADER, OVS));
+  og.attachShader(occProg, sh(og.FRAGMENT_SHADER, OFS));
+  og.linkProgram(occProg); og.useProgram(occProg);
+  for (const n of ["p", "n", "c"]) OCC[n] = og.getAttribLocation(occProg, n);
+  for (const n of ["mvp", "amb", "sunDir", "sunCol", "lampPos", "lampCol"]) OUNI[n] = og.getUniformLocation(occProg, n);
+  occBuf = og.createBuffer();
+  og.enable(og.DEPTH_TEST); og.enable(og.SCISSOR_TEST);
+}
+function occluderBoxes(r) {
+  const W = r.width, D = r.depth, F = r.furniture, out = [];
+  const add = (cx, y0, cz, w, h, d, col) => out.push({ cx, y0, cz, w, h, d, col });
+  if (F.sofa) {
+    const c = [0.36, 0.48, 0.44];
+    add(-W / 2 + 1.15, 0.12, 0.9, 1.0, 0.45, 2.6, c);
+    add(-W / 2 + 0.72, 0.12, 0.9, 0.28, 0.95, 2.6, c);
+    add(-W / 2 + 1.15, 0.12, 2.12, 1.0, 0.72, 0.24, c);
+    add(-W / 2 + 1.15, 0.12, -0.32, 1.0, 0.72, 0.24, c);
+  }
+  if (F.table) {
+    add(0, 0.7, 0.3, 1.5, 0.06, 0.85, [0.45, 0.32, 0.2]);
+    for (const [lx, lz] of [[-0.65, -0.05], [0.65, -0.05], [-0.65, 0.65], [0.65, 0.65]])
+      add(lx, 0, lz, 0.07, 0.7, 0.07, [0.35, 0.24, 0.15]);
+  }
+  if (F.lamp) {
+    add(W / 2 - 0.65, 0, -D / 2 + 0.65, 0.07, 1.32, 0.07, [0.25, 0.25, 0.27]);
+    add(W / 2 - 0.65, 1.28, -D / 2 + 0.65, 0.4, 0.34, 0.4, [1.0, 0.86, 0.6]);
+  }
+  if (F.plant) {
+    add(-W / 2 + 0.55, 0, -D / 2 + 0.55, 0.42, 0.45, 0.42, [0.62, 0.36, 0.26]);
+    add(-W / 2 + 0.55, 0.45, -D / 2 + 0.55, 0.55, 0.75, 0.55, [0.24, 0.48, 0.28]);
+    add(-W / 2 + 0.55, 1.05, -D / 2 + 0.55, 0.38, 0.5, 0.38, [0.3, 0.56, 0.32]);
+  }
+  if (F.shelf) add(W / 2 - 0.35, 0, 1.2, 0.55, 1.9, 1.5, [0.42, 0.3, 0.2]);
+  return out;
+}
+function buildOccluders(r) {
+  const key = JSON.stringify([r.width, r.depth, r.furniture]);
+  if (key === occKey) return;
+  occKey = key;
+  const V = [];
+  const quad = (a, b, c, d, n, col) => {
+    for (const p of [a, b, c, a, c, d]) V.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2]);
+  };
+  for (const b of occluderBoxes(r)) {
+    const x0 = b.cx - b.w / 2, x1 = b.cx + b.w / 2, y0 = b.y0, y1 = b.y0 + b.h;
+    const z0 = b.cz - b.d / 2, z1 = b.cz + b.d / 2;
+    quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], b.col);
+    quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], b.col);
+    quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], b.col);
+    quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], b.col);
+    quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], b.col);
+  }
+  og.bindBuffer(og.ARRAY_BUFFER, occBuf);
+  og.bufferData(og.ARRAY_BUFFER, new Float32Array(V), og.STATIC_DRAW);
+  occCount = V.length / 9;
+}
+const primeBuf = og ? og.createBuffer() : null;
+function drawOcclusion(r, sun, lampOn, rects) {
+  if (!og || !rects.length) { if (og) { og.disable(og.SCISSOR_TEST); og.clearColor(0, 0, 0, 0); og.clear(og.COLOR_BUFFER_BIT | og.DEPTH_BUFFER_BIT); og.enable(og.SCISSOR_TEST); } return; }
+  buildOccluders(r);
+  const dpr = occCanvas.width / Math.max(viewW, 1);
+  og.useProgram(occProg);
+  og.uniformMatrix4fv(OUNI.mvp, false, mvp);
+  og.uniform3fv(OUNI.amb, sun.amb);
+  og.uniform3fv(OUNI.sunDir, sun.sunDir);
+  og.uniform3fv(OUNI.sunCol, sun.sunCol);
+  og.uniform3f(OUNI.lampPos, r.width / 2 - 0.65, 1.45, -r.depth / 2 + 0.65);
+  og.uniform3f(OUNI.lampCol, 1.15 * lampOn, 0.82 * lampOn, 0.5 * lampOn);
+  og.disable(og.SCISSOR_TEST);
+  og.clearColor(0, 0, 0, 0);
+  og.clear(og.COLOR_BUFFER_BIT | og.DEPTH_BUFFER_BIT);
+  og.enable(og.SCISSOR_TEST);
+  const bindAttrs = () => {
+    const stride = 9 * 4;
+    const attr = (loc, size, off) => { og.enableVertexAttribArray(loc); og.vertexAttribPointer(loc, size, og.FLOAT, false, stride, off * 4); };
+    attr(OCC.p, 3, 0); attr(OCC.n, 3, 3); attr(OCC.c, 3, 6);
+  };
+  // farthest first so nearer avatars' rects repaint last
+  for (const rect of rects.slice().sort((a, b) => b.depth - a.depth)) {
+    const sx = Math.max(0, Math.floor(rect.x * dpr)), sy = Math.max(0, Math.floor((viewH - rect.y - rect.h) * dpr));
+    og.scissor(sx, sy, Math.ceil(rect.w * dpr), Math.ceil(rect.h * dpr));
+    og.clear(og.DEPTH_BUFFER_BIT);
+    // prime depth at the avatar's plane (invisible)
+    const p = rect.person, hw = 0.34;
+    const quadV = new Float32Array([
+      p.x - hw, 0, p.z, 0, 0, 1, 0, 0, 0,  p.x + hw, 0, p.z, 0, 0, 1, 0, 0, 0,
+      p.x + hw, AVATAR_H, p.z, 0, 0, 1, 0, 0, 0,  p.x - hw, 0, p.z, 0, 0, 1, 0, 0, 0,
+      p.x + hw, AVATAR_H, p.z, 0, 0, 1, 0, 0, 0,  p.x - hw, AVATAR_H, p.z, 0, 0, 1, 0, 0, 0,
+    ]);
+    og.bindBuffer(og.ARRAY_BUFFER, primeBuf);
+    og.bufferData(og.ARRAY_BUFFER, quadV, og.DYNAMIC_DRAW);
+    bindAttrs();
+    og.colorMask(false, false, false, false);
+    og.depthMask(true); og.depthFunc(og.ALWAYS);
+    og.drawArrays(og.TRIANGLES, 0, 6);
+    // furniture closer than the avatar now wins the depth test
+    og.colorMask(true, true, true, true);
+    og.depthFunc(og.LESS);
+    og.bindBuffer(og.ARRAY_BUFFER, occBuf);
+    bindAttrs();
+    og.drawArrays(og.TRIANGLES, 0, occCount);
+  }
+  og.disable(og.SCISSOR_TEST);
+}
+
 /* ---------------- main loop (30fps cap, pauses when hidden) ---------------- */
 let lastFrame = 0, lastTick = performance.now();
 function resize() {
@@ -691,6 +825,8 @@ function resize() {
   viewW = stage.clientWidth; viewH = stage.clientHeight;
   canvas.width = Math.round(viewW * dpr); canvas.height = Math.round(viewH * dpr);
   gl.viewport(0, 0, canvas.width, canvas.height);
+  occCanvas.width = canvas.width; occCanvas.height = canvas.height;
+  if (og) og.viewport(0, 0, occCanvas.width, occCanvas.height);
 }
 window.addEventListener("resize", resize);
 
@@ -746,6 +882,7 @@ function frame(now) {
   attr(LOC.p, 3, 0); attr(LOC.n, 3, 3); attr(LOC.uv, 2, 6); attr(LOC.c, 4, 8); attr(LOC.t, 1, 12);
   gl.drawArrays(gl.TRIANGLES, 0, geoCount);
   // project avatars
+  const occRects = [];
   for (const p of r.people) {
     const rec = mounted.get(p.id);
     if (!rec) continue;
@@ -757,11 +894,13 @@ function frame(now) {
     rec.el.style.top = feet.y + "px";
     rec.el.style.zIndex = Math.round(1000 - feet.depth * 10);
     const w = Math.round(h * 0.62);
+    occRects.push({ x: feet.x - w / 2, y: feet.y - h, w, h, depth: feet.depth, person: p });
     if (rec.fig.dataset.w !== String(w)) {
       rec.fig.dataset.w = String(w);
       rec.fig.style.width = w + "px"; rec.fig.style.height = Math.round(h) + "px";
     }
   }
+  drawOcclusion(r, sun, lampOn, occRects);
 }
 
 resize();

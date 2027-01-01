@@ -15,6 +15,7 @@ main{flex:1;display:flex;min-height:0}
 #stage{position:relative;flex:1;min-width:0;overflow:hidden;background:#0d1512;touch-action:none}
 #gl{position:absolute;inset:0;width:100%;height:100%;display:block}
 #avatars{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#occluders{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
 .avatar{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;cursor:pointer;text-align:center}
 .avatar .figure{margin:0 auto}
 .avatar .figure iframe{border:0;background:transparent;display:block}
