@@ -28,6 +28,15 @@ install it as a PWA. Avatars need network access to 360sona.com.
   sky colours through the windows (dawn/dusk tint, stars at night), lamps
   that take over after dark. Morning/Dusk/Night presets.
 - **Camera** — drag to orbit, scroll/pinch to zoom.
+- **Realistic furniture models** — editor "Model style" switch: Kenney
+  Furniture Kit GLBs (CC0, 3–25 KB each, vendored in `public/models/` with
+  licence) for sofa, armchair, chair, round table, bookcase, side table,
+  floor lamp, rug, potted plant, and radio, scaled ×2 to avatar-proportional
+  metres; or the original zero-download blocks. Extra pieces (armchair,
+  chair, side table, radio) are new editor toggles with collision +
+  occlusion. Sources surveyed: Kenney (CC0, chosen — tiny, consistent),
+  Quaternius (CC0), KayKit (CC0), Poly Pizza (mixed CC0/CC-BY per model),
+  Poly Haven (CC0 photoreal but texture-heavy, against the low-memory goal).
 - **Collision + proportions** — everything is in metres scaled to the
   ~1.72 m avatar: 2.7 m ceiling, 0.85 m windowsill, 0.74 m tabletop,
   0.45 m sofa seat. Avatars are floor-plane circles that slide around

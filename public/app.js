@@ -12,7 +12,7 @@ const AVATAR_H = 1.72;      // standing height of the figure in the room
 const FIGURE_PAD = 1.14;    // runtime "full" shot pads headroom/footroom
 const ROOM_H = 2.7;
 const PERSON_R = 0.27;      // collision radius (shoulders ~0.54 m wide)
-const FURNITURE = ["sofa", "table", "rug", "lamp", "plant", "shelf", "tv", "art"];
+const FURNITURE = ["sofa", "table", "rug", "lamp", "plant", "shelf", "tv", "art", "armchair", "chair", "sideTable", "radio"];
 const uid = () => Math.random().toString(36).slice(2, 9);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -22,18 +22,18 @@ function defaultRooms() {
   return [
     { id: uid(), name: "Living Room", floor: "oak", wall: "#e8e0d0", accent: "#7a9b76", finish: "paint",
       windows: 2, winSize: 1.1, width: 8, depth: 6.5, time: 10.5, cycle: true, cycleSpeed: 0.6, lamps: true,
-      furniture: { sofa: true, table: true, rug: true, lamp: true, plant: true, shelf: true, tv: false, art: true },
+      modelStyle: "kenney", furniture: { sofa: true, table: true, rug: true, lamp: true, plant: true, shelf: true, tv: false, art: true, armchair: true, chair: false, sideTable: true, radio: true },
       people: [
         { id: uid(), name: "Maya", kind: "seed", seed: "maya-room", x: -1.2, z: 0.6 },
         { id: uid(), name: "Leo", kind: "seed", seed: "leo-room", x: 1.1, z: 0.4 },
       ] },
     { id: uid(), name: "Studio", floor: "concrete", wall: "#dfe5ea", accent: "#4a6b8a", finish: "stripes",
       windows: 3, winSize: 1.3, width: 9, depth: 6, time: 15, cycle: true, cycleSpeed: 0.6, lamps: true,
-      furniture: { sofa: false, table: true, rug: false, lamp: true, plant: true, shelf: true, tv: true, art: true },
+      modelStyle: "kenney", furniture: { sofa: false, table: true, rug: false, lamp: true, plant: true, shelf: true, tv: true, art: true, armchair: false, chair: true, sideTable: true, radio: false },
       people: [{ id: uid(), name: "June", kind: "starter", gender: 2, x: 0, z: 0.5 }] },
     { id: uid(), name: "Cabin", floor: "walnut", wall: "#e6d7c3", accent: "#8a5a3b", finish: "paint",
       windows: 1, winSize: 0.9, width: 6.5, depth: 5.5, time: 19.4, cycle: true, cycleSpeed: 0.6, lamps: true,
-      furniture: { sofa: true, table: false, rug: true, lamp: true, plant: false, shelf: true, tv: false, art: false },
+      modelStyle: "kenney", furniture: { sofa: true, table: false, rug: true, lamp: true, plant: false, shelf: true, tv: false, art: false, armchair: true, chair: false, sideTable: false, radio: true },
       people: [
         { id: uid(), name: "Sam", kind: "seed", seed: "sam-cabin", x: -0.8, z: 0.5 },
         { id: uid(), name: "Rin", kind: "seed", seed: "rin-cabin", x: 0.9, z: 0.7 },
@@ -203,12 +203,133 @@ function refreshTextures() {
   wallTexObj = uploadTex(1, wallTex(r.finish));
 }
 
+
+/* ---------------- realistic furniture models ----------------
+   Kenney Furniture Kit (CC0, kenney.nl/assets/furniture-kit): tiny GLBs
+   (3-25 KB each, flat base colours, no textures) vendored in models/.
+   A minimal GLB reader converts them to the room's interleaved vertex
+   format. Kenney models are ~half real scale, so SCALE=2 puts them at
+   avatar-proportional metres (sofa 1.96 m wide, tabletop 0.74 m). */
+const MODEL_FILES = {
+  sofa: "loungeSofa", armchair: "loungeChair", chair: "chairRounded",
+  table: "tableRound", shelf: "bookcaseClosed", sideTable: "sideTableDrawers",
+  lamp: "lampRoundFloor", rug: "rugRectangle", plant: "pottedPlant", radio: "radio",
+};
+const modelCache = new Map(); // name -> {verts:Float32Array-ish array, min, max} | "loading" | "failed"
+function parseGLB(buf) {
+  const dv = new DataView(buf);
+  if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not GLB");
+  const jsonLen = dv.getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jsonLen)));
+  let binOff = 20 + jsonLen;
+  const binLen = dv.getUint32(binOff, true);
+  const bin = new Uint8Array(buf, binOff + 8, binLen);
+  const accessor = (idx) => {
+    const a = json.accessors[idx], bv = json.bufferViews[a.bufferView];
+    const comp = { 5126: Float32Array, 5123: Uint16Array, 5125: Uint32Array, 5121: Uint8Array }[a.componentType];
+    const ncomp = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type];
+    const start = (bv.byteOffset || 0) + (a.byteOffset || 0);
+    if (bv.byteStride && bv.byteStride !== ncomp * comp.BYTES_PER_ELEMENT) {
+      const out = new comp(a.count * ncomp);
+      const src = new comp(bin.buffer, bin.byteOffset, bin.byteLength / comp.BYTES_PER_ELEMENT);
+      const stride = bv.byteStride / comp.BYTES_PER_ELEMENT, base = start / comp.BYTES_PER_ELEMENT;
+      for (let i = 0; i < a.count; i++)
+        for (let k = 0; k < ncomp; k++) out[i * ncomp + k] = src[base + i * stride + k];
+      return out;
+    }
+    return new comp(bin.buffer, bin.byteOffset + start, a.count * ncomp);
+  };
+  const verts = []; // x y z nx ny nz r g b (model space)
+  const walk = (nodeIdx, parent) => {
+    const node = json.nodes[nodeIdx];
+    let m = parent;
+    if (node.matrix) m = mat4Mul(parent, new Float32Array(node.matrix));
+    else if (node.translation || node.rotation || node.scale) {
+      const t = node.translation || [0, 0, 0], q = node.rotation || [0, 0, 0, 1], sc = node.scale || [1, 1, 1];
+      const [x, y, z, w] = q;
+      const rot = new Float32Array([
+        1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
+        2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
+        2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0,
+        0, 0, 0, 1]);
+      const scl = new Float32Array([sc[0],0,0,0, 0,sc[1],0,0, 0,0,sc[2],0, t[0],t[1],t[2],1]);
+      m = mat4Mul(parent, mat4Mul(scl, rot));
+    }
+    if (node.mesh !== undefined) {
+      for (const prim of json.meshes[node.mesh].primitives) {
+        const pos = accessor(prim.attributes.POSITION);
+        const nor = prim.attributes.NORMAL !== undefined ? accessor(prim.attributes.NORMAL) : null;
+        const idx = prim.indices !== undefined ? accessor(prim.indices) : null;
+        const mat = json.materials && prim.material !== undefined ? json.materials[prim.material] : null;
+        const col = (mat && mat.pbrMetallicRoughness && mat.pbrMetallicRoughness.baseColorFactor) || [0.8, 0.8, 0.8, 1];
+        const count = idx ? idx.length : pos.length / 3;
+        for (let i = 0; i < count; i++) {
+          const vi = idx ? idx[i] : i;
+          const px = pos[vi * 3], py = pos[vi * 3 + 1], pz = pos[vi * 3 + 2];
+          const nx = nor ? nor[vi * 3] : 0, ny = nor ? nor[vi * 3 + 1] : 1, nz = nor ? nor[vi * 3 + 2] : 0;
+          verts.push(
+            m[0]*px + m[4]*py + m[8]*pz + m[12], m[1]*px + m[5]*py + m[9]*pz + m[13], m[2]*px + m[6]*py + m[10]*pz + m[14],
+            m[0]*nx + m[4]*ny + m[8]*nz, m[1]*nx + m[5]*ny + m[9]*nz, m[2]*nx + m[6]*ny + m[10]*nz,
+            col[0], col[1], col[2]);
+        }
+      }
+    }
+    for (const child of node.children || []) walk(child, m);
+  };
+  const identity = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+  for (const root of json.scenes[json.scene || 0].nodes) walk(root, identity);
+  const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < verts.length; i += 9)
+    for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], verts[i + k]); max[k] = Math.max(max[k], verts[i + k]); }
+  return { verts, min, max };
+}
+function ensureModel(name) {
+  if (modelCache.has(name)) return modelCache.get(name);
+  modelCache.set(name, "loading");
+  fetch("models/" + MODEL_FILES[name] + ".glb")
+    .then((res) => { if (!res.ok) throw new Error(res.status); return res.arrayBuffer(); })
+    .then((buf) => { modelCache.set(name, parseGLB(buf)); geoKey = ""; })
+    .catch(() => modelCache.set(name, "failed"));
+  return "loading";
+}
+/* placements: [x, y, z, rotY] in room metres; footprint centred, grounded */
+function modelPlacements(r) {
+  const W = r.width, D = r.depth;
+  return {
+    sofa: [-W / 2 + 0.55, 0, 0.9, Math.PI / 2],
+    armchair: [W / 2 - 1.15, 0, 1.95, -0.65],
+    chair: [-1.35, 0, 1.55, 2.75],
+    table: [0, 0, 0.3, Math.PI / 2],
+    sideTable: [-W / 2 + 0.55, 0, -1.35, Math.PI / 2],
+    shelf: [W / 2 - 0.32, 0, 1.2, -Math.PI / 2],
+    lamp: [W / 2 - 0.65, 0, -D / 2 + 0.65, 0],
+    plant: [-W / 2 + 0.55, 0, -D / 2 + 0.55, 0],
+    rug: [0, 0.012, 0.3, 0],
+    radio: [0.38, 0.74, 0.28, -0.4],
+  };
+}
+const MODEL_SCALE = 2;
+function appendModel(V, model, place) {
+  const [px, py, pz, rotY] = place;
+  const cos = Math.cos(rotY), sin = Math.sin(rotY);
+  const cx = (model.min[0] + model.max[0]) / 2, cz = (model.min[2] + model.max[2]) / 2;
+  const v = model.verts;
+  for (let i = 0; i < v.length; i += 9) {
+    const lx = (v[i] - cx) * MODEL_SCALE, ly = (v[i + 1] - model.min[1]) * MODEL_SCALE, lz = (v[i + 2] - cz) * MODEL_SCALE;
+    const nx = v[i + 3], nz = v[i + 5];
+    V.push(px + lx * cos + lz * sin, py + ly, pz - lx * sin + lz * cos,
+           nx * cos + nz * sin, v[i + 4], -nx * sin + nz * cos,
+           0, 0, v[i + 6], v[i + 7], v[i + 8], 1, 0);
+  }
+}
+
 /* geometry: interleaved [x y z nx ny nz u v r g b a tex] */
 const hex = (h) => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
 let geoBuf = gl.createBuffer(), geoCount = 0, geoKey = "";
 function buildGeometry() {
   const r = room();
-  const key = JSON.stringify([r.floor, r.wall, r.accent, r.finish, r.windows, r.winSize, r.width, r.depth, r.furniture]);
+  const key = JSON.stringify([r.floor, r.wall, r.accent, r.finish, r.windows, r.winSize, r.width, r.depth, r.furniture, r.modelStyle,
+    [...modelCache.entries()].filter(([, v]) => v !== 'loading').map(([k]) => k)]);
   if (key === geoKey) return;
   geoKey = key;
   const V = [];
@@ -256,31 +377,39 @@ function buildGeometry() {
     box(cx, cy - wh / 2, z + 0.015, 0.045, wh, 0.04, frame);
     box(cx, cy - 0.02, z + 0.015, ww, 0.045, 0.04, frame);
   }
-  // furniture (simple boxes, fixed spots)
+  // furniture: realistic Kenney models when selected+loaded, else blocks
   const F = r.furniture;
-  if (F.rug) quad([-1.9, 0.012, 1.7], [1.9, 0.012, 1.7], [1.9, 0.012, -1.1], [-1.9, 0.012, -1.1], [0, 1, 0], [0.62, 0.36, 0.3]);
-  if (F.sofa) {
+  const placements = modelPlacements(r);
+  const tryModel = (name) => {
+    if (r.modelStyle !== "kenney" || !MODEL_FILES[name]) return false;
+    const model = ensureModel(name);
+    if (!model || model === "loading" || model === "failed") return false;
+    appendModel(V, model, placements[name]);
+    return true;
+  };
+  if (F.rug && !tryModel("rug")) quad([-1.9, 0.012, 1.7], [1.9, 0.012, 1.7], [1.9, 0.012, -1.1], [-1.9, 0.012, -1.1], [0, 1, 0], [0.62, 0.36, 0.3]);
+  if (F.sofa && !tryModel("sofa")) {
     const c = [0.36, 0.48, 0.44];
     box(-W / 2 + 1.15, 0.12, 0.9, 1.0, 0.45, 2.6, c);
     box(-W / 2 + 0.72, 0.12, 0.9, 0.28, 0.95, 2.6, c);
     box(-W / 2 + 1.15, 0.12, 2.12, 1.0, 0.72, 0.24, c);
     box(-W / 2 + 1.15, 0.12, -0.32, 1.0, 0.72, 0.24, c);
   }
-  if (F.table) {
+  if (F.table && !tryModel("table")) {
     box(0, 0.7, 0.3, 1.5, 0.06, 0.85, [0.45, 0.32, 0.2]);
     for (const [lx, lz] of [[-0.65, -0.05], [0.65, -0.05], [-0.65, 0.65], [0.65, 0.65]])
       box(lx, 0, lz, 0.07, 0.7, 0.07, [0.35, 0.24, 0.15]);
   }
-  if (F.lamp) {
+  if (F.lamp && !tryModel("lamp")) {
     box(W / 2 - 0.65, 0, z0 + 0.65, 0.07, 1.32, 0.07, [0.25, 0.25, 0.27]);
     box(W / 2 - 0.65, 1.28, z0 + 0.65, 0.4, 0.34, 0.4, [1.0, 0.86, 0.6]);
   }
-  if (F.plant) {
+  if (F.plant && !tryModel("plant")) {
     box(x0 + 0.55, 0, z0 + 0.55, 0.42, 0.45, 0.42, [0.62, 0.36, 0.26]);
     box(x0 + 0.55, 0.45, z0 + 0.55, 0.55, 0.75, 0.55, [0.24, 0.48, 0.28]);
     box(x0 + 0.55, 1.05, z0 + 0.55, 0.38, 0.5, 0.38, [0.3, 0.56, 0.32]);
   }
-  if (F.shelf) {
+  if (F.shelf && !tryModel("shelf")) {
     const c = [0.42, 0.3, 0.2];
     box(x1 - 0.35, 0, 1.2, 0.55, 1.9, 1.5, c);
     const bookCols = [[0.7, 0.3, 0.28], [0.3, 0.45, 0.65], [0.75, 0.6, 0.3], [0.4, 0.6, 0.4], [0.55, 0.4, 0.65]];
@@ -296,6 +425,11 @@ function buildGeometry() {
     box(x0 + 0.06, 1.1, -0.9, 0.06, 0.9, 1.2, [0.3, 0.22, 0.16]);
     quad([x0 + 0.1, 1.16, -0.36], [x0 + 0.1, 1.16, -1.44], [x0 + 0.1, 1.94, -1.44], [x0 + 0.1, 1.94, -0.36], [1, 0, 0], [0.72, 0.55, 0.35]);
   }
+  // extra pieces (model-first, block fallback)
+  if (F.armchair && !tryModel("armchair")) box(W / 2 - 1.15, 0.12, 1.95, 0.85, 0.75, 0.85, [0.62, 0.4, 0.36]);
+  if (F.chair && !tryModel("chair")) box(-1.35, 0.1, 1.55, 0.45, 0.85, 0.45, [0.55, 0.4, 0.28]);
+  if (F.sideTable && !tryModel("sideTable")) box(-W / 2 + 0.55, 0, -1.35, 0.55, 0.72, 0.8, [0.45, 0.33, 0.22]);
+  if (F.radio && !tryModel("radio")) box(0.38, 0.74, 0.28, 0.55, 0.32, 0.2, [0.35, 0.42, 0.42]);
   gl.bindBuffer(gl.ARRAY_BUFFER, geoBuf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(V), gl.STATIC_DRAW);
   geoCount = V.length / 13;
@@ -559,6 +693,7 @@ function syncEditor() {
   $("rWindows").value = r.windows; $("winVal").textContent = r.windows;
   $("rWinSize").value = r.winSize; $("rWidth").value = r.width; $("rDepth").value = r.depth;
   $("rTime").value = r.time; $("timeVal").textContent = fmtTime(r.time);
+  $("rModelStyle").value = r.modelStyle || "kenney";
   $("rCycle").checked = r.cycle; $("rCycleSpeed").value = r.cycleSpeed; $("rLamps").checked = r.lamps;
   const furn = $("furniture"); furn.innerHTML = "";
   for (const f of FURNITURE) {
@@ -584,6 +719,7 @@ bind("rTime", (r, el) => { r.time = +el.value; $("timeVal").textContent = fmtTim
 bind("rCycle", (r, el) => r.cycle = el.checked);
 bind("rCycleSpeed", (r, el) => r.cycleSpeed = +el.value);
 bind("rLamps", (r, el) => r.lamps = el.checked);
+bind("rModelStyle", (r, el) => r.modelStyle = el.value);
 $("presetDay").onclick = () => { room().time = 9.5; syncEditor(); save(); };
 $("presetDusk").onclick = () => { room().time = 18.6; syncEditor(); save(); };
 $("presetNight").onclick = () => { room().time = 22.5; syncEditor(); save(); };
@@ -633,6 +769,9 @@ function colliders(r) {
   if (F.lamp) add(W / 2 - 0.65, -D / 2 + 0.65, 0.42, 0.42);
   if (F.plant) add(-W / 2 + 0.55, -D / 2 + 0.55, 0.58, 0.58);
   if (F.shelf) add(W / 2 - 0.35, 1.2, 0.6, 1.55);
+  if (F.armchair) add(W / 2 - 1.15, 1.95, 0.95, 0.95);
+  if (F.chair) add(-1.35, 1.55, 0.48, 0.48);
+  if (F.sideTable) add(-W / 2 + 0.55, -1.35, 0.6, 0.85);
   return out;
 }
 function resolveCollisions(r, p) {
@@ -746,6 +885,9 @@ function occluderBoxes(r) {
     add(-W / 2 + 0.55, 1.05, -D / 2 + 0.55, 0.38, 0.5, 0.38, [0.3, 0.56, 0.32]);
   }
   if (F.shelf) add(W / 2 - 0.35, 0, 1.2, 0.55, 1.9, 1.5, [0.42, 0.3, 0.2]);
+  if (F.armchair) add(W / 2 - 1.15, 0.1, 1.95, 0.9, 0.85, 0.9, [0.7, 0.36, 0.33]);
+  if (F.chair) add(-1.35, 0.1, 1.55, 0.45, 0.85, 0.45, [0.55, 0.4, 0.28]);
+  if (F.sideTable) add(-W / 2 + 0.55, 0, -1.35, 0.55, 0.72, 0.85, [0.45, 0.33, 0.22]);
   return out;
 }
 function buildOccluders(r) {
