@@ -23,8 +23,7 @@
   <section id="stage">
     <canvas id="gl"></canvas>
     <div id="avatars"></div>
-    <canvas id="occluders"></canvas>
-    <div id="hint">Drag to orbit · scroll/pinch to zoom · tap an avatar to greet</div>
+    <div id="hint">Drag to orbit · scroll/pinch to zoom · tap an avatar to greet · avatars wander between connected rooms</div>
     <div id="badge">Powered by <a href="https://360sona.com/devs" target="_blank" rel="noopener">360sona</a></div>
   </section>
   <aside id="panel">
@@ -104,12 +103,26 @@
         <button id="presetDusk">🌇 Dusk</button>
         <button id="presetNight">🌙 Night</button>
       </div>
+      <h3>Connected home</h3>
+      <p class="muted" id="layoutInfo"></p>
+      <div class="row wrap">
+        <button id="autodesign">✨ Autodesign layout</button>
+        <button id="viewHome">⌂ View whole home</button>
+      </div>
+      <div class="row wrap">
+        <button id="exportFloorcery">⬇ Export Floorcery JSON</button>
+        <button id="importFloorcery">⬆ Import Floorcery JSON</button>
+        <input type="file" id="importFile" accept="application/json" hidden>
+      </div>
       <button id="deleteRoom" class="danger">Delete this room</button>
-      <p class="muted">Rooms, paint, flooring and guests save automatically in this browser. The room is one tiny WebGL canvas with procedural textures — no model downloads for the room itself.</p>
+      <p class="muted">Rooms, paint, flooring and guests save automatically in this browser. three.js engine speaking the Floorcery design language (mm units, wall/room/furniture model, catalog repository, readable ids). Rooms connect into one home via autodesign; avatars live in the scene and wander through doorways.</p>
     </section>
   </aside>
 </main>
 <script src="https://360sona.com/sona-runtime.js"></script>
-<script src="app.js"></script>
+<script type="importmap">
+{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}
+</script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

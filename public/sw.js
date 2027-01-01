@@ -2,7 +2,7 @@
 // (new editor options, fixes) show up immediately; cache is the offline
 // fallback only. Avatar runtime/assets come from 360sona.com live and
 // are never cached here. Models are cache-first (they never change).
-const CACHE = "sona-rooms-v3";
+const CACHE = "sona-rooms-v4";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

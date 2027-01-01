@@ -1,5 +1,22 @@
 # Sona Rooms
 
+## Engine v2 (three.js + Floorcery design language)
+The renderer is now three.js (vendored, MIT, `public/vendor/three/`) and the
+project model speaks [Floorcery](https://github.com/kafk3d/floorcery)'s
+design language: millimetre units, `Wall {id,start,end,thickness,height,type}`,
+`Room {id,name,poly,mat,use}`, `Furniture {id,type,cx,cy,w,d,h,rot,elev,color,
+catalogItemId,modelAssetId}`, readable ids (`sofa-otter`), and a furniture
+catalog repository with real dimensions (`CATALOG` in `public/engine.js`).
+Export/import Floorcery-shaped JSON from Edit room → Connected home.
+
+Rooms connect into one home via an **autodesign algorithm**: shelf packing by
+area (seeded), then doorways chosen as a maximum-overlap spanning tree over
+room adjacencies, cut into shared walls. Avatars live in the three.js scene
+as billboards (360sona `shot("full")` textures, refreshed periodically, true
+depth/occlusion) and wander between rooms through doorways using grid A*
+pathfinding around furniture. "✨ Autodesign layout" reshuffles the home;
+"⌂ View whole home" frames it.
+
 A low-memory / light-resource 3D room editor PWA where
 [360sona](https://360sona.com/devs) avatars meet each other in different rooms.
 
