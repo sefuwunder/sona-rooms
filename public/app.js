@@ -5,6 +5,13 @@
    capped at 8 per room and destroyed on room switch to keep memory low. */
 const $ = (id) => document.getElementById(id);
 const MAX_PEOPLE = 8;
+/* Proportions: 1 unit = 1 metre, scaled to the avatar.
+   A 360sona figure stands ~1.72 m; ceiling 2.7 m (standard room),
+   windowsill ~0.85 m, tabletop 0.74 m, sofa seat 0.45 m. */
+const AVATAR_H = 1.72;      // standing height of the figure in the room
+const FIGURE_PAD = 1.14;    // runtime "full" shot pads headroom/footroom
+const ROOM_H = 2.7;
+const PERSON_R = 0.27;      // collision radius (shoulders ~0.54 m wide)
 const FURNITURE = ["sofa", "table", "rug", "lamp", "plant", "shelf", "tv", "art"];
 const uid = () => Math.random().toString(36).slice(2, 9);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -220,7 +227,7 @@ function buildGeometry() {
     quad([x0, y, z0], [x0, y, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], col);           // left
     quad([x1, y, z1], [x1, y, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], col);            // right
   };
-  const W = r.width, D = r.depth, H = 3.1, x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2;
+  const W = r.width, D = r.depth, H = ROOM_H, x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2;
   const wall = hex(r.wall), accent = hex(r.accent);
   // floor + ceiling
   quad([x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0], [0, 1, 0], [1, 1, 1], 1, [W / 2.2, D / 2.2]);
@@ -238,7 +245,7 @@ function buildGeometry() {
   const frame = [0.93, 0.92, 0.9];
   for (let i = 0; i < r.windows; i++) {
     const cx = r.windows === 1 ? 0 : lerp(x0 + W * 0.2, x1 - W * 0.2, i / (r.windows - 1));
-    const ww = 1.15 * r.winSize, wh = 1.55 * r.winSize, cy = 1.75, z = z0 + 0.02;
+    const ww = 1.05 * r.winSize, wh = 1.4 * r.winSize, cy = 0.85 + wh / 2, z = z0 + 0.02;
     quad([cx - ww / 2, cy - wh / 2, z], [cx + ww / 2, cy - wh / 2, z],
          [cx + ww / 2, cy + wh / 2, z], [cx - ww / 2, cy + wh / 2, z], [0, 0, 1], [1, 1, 1], 3);
     const t = 0.07;
@@ -260,13 +267,13 @@ function buildGeometry() {
     box(-W / 2 + 1.15, 0.12, -0.32, 1.0, 0.72, 0.24, c);
   }
   if (F.table) {
-    box(0, 0.42, 0.3, 1.5, 0.07, 0.85, [0.45, 0.32, 0.2]);
+    box(0, 0.7, 0.3, 1.5, 0.06, 0.85, [0.45, 0.32, 0.2]);
     for (const [lx, lz] of [[-0.65, -0.05], [0.65, -0.05], [-0.65, 0.65], [0.65, 0.65]])
-      box(lx, 0, lz, 0.07, 0.42, 0.07, [0.35, 0.24, 0.15]);
+      box(lx, 0, lz, 0.07, 0.7, 0.07, [0.35, 0.24, 0.15]);
   }
   if (F.lamp) {
-    box(W / 2 - 0.65, 0, z0 + 0.65, 0.09, 1.5, 0.09, [0.25, 0.25, 0.27]);
-    box(W / 2 - 0.65, 1.42, z0 + 0.65, 0.46, 0.42, 0.46, [1.0, 0.86, 0.6]);
+    box(W / 2 - 0.65, 0, z0 + 0.65, 0.07, 1.32, 0.07, [0.25, 0.25, 0.27]);
+    box(W / 2 - 0.65, 1.28, z0 + 0.65, 0.4, 0.34, 0.4, [1.0, 0.86, 0.6]);
   }
   if (F.plant) {
     box(x0 + 0.55, 0, z0 + 0.55, 0.42, 0.45, 0.42, [0.62, 0.36, 0.26]);
@@ -275,19 +282,19 @@ function buildGeometry() {
   }
   if (F.shelf) {
     const c = [0.42, 0.3, 0.2];
-    box(x1 - 0.35, 0, 1.2, 0.55, 2.0, 1.5, c);
+    box(x1 - 0.35, 0, 1.2, 0.55, 1.9, 1.5, c);
     const bookCols = [[0.7, 0.3, 0.28], [0.3, 0.45, 0.65], [0.75, 0.6, 0.3], [0.4, 0.6, 0.4], [0.55, 0.4, 0.65]];
     for (let sIdx = 0; sIdx < 4; sIdx++)
       for (let b = 0; b < 6; b++)
-        box(x1 - 0.62, 0.18 + sIdx * 0.48, 0.62 + b * 0.2, 0.06, 0.34, 0.13, bookCols[(sIdx + b) % bookCols.length]);
+        box(x1 - 0.62, 0.16 + sIdx * 0.45, 0.62 + b * 0.2, 0.06, 0.3, 0.13, bookCols[(sIdx + b) % bookCols.length]);
   }
   if (F.tv) {
-    box(0, 0.95, z0 + 0.14, 2.0, 1.1, 0.09, [0.08, 0.09, 0.11]);
-    quad([-0.93, 1.02, z0 + 0.19], [0.93, 1.02, z0 + 0.19], [0.93, 1.98, z0 + 0.19], [-0.93, 1.98, z0 + 0.19], [0, 0, 1], [0.16, 0.3, 0.42]);
+    box(0, 0.85, z0 + 0.14, 1.8, 1.0, 0.09, [0.08, 0.09, 0.11]);
+    quad([-0.84, 0.91, z0 + 0.19], [0.84, 0.91, z0 + 0.19], [0.84, 1.79, z0 + 0.19], [-0.84, 1.79, z0 + 0.19], [0, 0, 1], [0.16, 0.3, 0.42]);
   }
   if (F.art) {
-    box(x0 + 0.06, 1.35, -0.9, 0.06, 1.0, 1.3, [0.3, 0.22, 0.16]);
-    quad([x0 + 0.1, 1.42, -0.32], [x0 + 0.1, 1.42, -1.48], [x0 + 0.1, 2.28, -1.48], [x0 + 0.1, 2.28, -0.32], [1, 0, 0], [0.72, 0.55, 0.35]);
+    box(x0 + 0.06, 1.1, -0.9, 0.06, 0.9, 1.2, [0.3, 0.22, 0.16]);
+    quad([x0 + 0.1, 1.16, -0.36], [x0 + 0.1, 1.16, -1.44], [x0 + 0.1, 1.94, -1.44], [x0 + 0.1, 1.94, -0.36], [1, 0, 0], [0.72, 0.55, 0.35]);
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, geoBuf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(V), gl.STATIC_DRAW);
@@ -327,7 +334,7 @@ const cam = { yaw: 0.35, pitch: 0.32, dist: 10.5 };
 let mvp = null, viewW = 1, viewH = 1;
 function computeMVP() {
   const r = room();
-  const ctr = [0, 1.15, 0];
+  const ctr = [0, AVATAR_H * 0.62, 0];
   const eye = [
     ctr[0] + cam.dist * Math.sin(cam.yaw) * Math.cos(cam.pitch),
     ctr[1] + cam.dist * Math.sin(cam.pitch),
@@ -478,10 +485,7 @@ function renderPeople() {
     const o = document.createElement("option"); o.value = p.id; o.textContent = p.name; sel.appendChild(o);
   }
 }
-function spotForNew() {
-  const r = room();
-  return { x: (Math.random() - 0.5) * (r.width - 3), z: (Math.random() - 0.5) * (r.depth - 3) };
-}
+function spotForNew() { return freeSpot(room()); }
 function addPerson(person) {
   const r = room();
   if (r.people.length >= MAX_PEOPLE) { alert("This room holds " + MAX_PEOPLE + " avatars (keeps memory light). Remove someone first."); return; }
@@ -613,6 +617,73 @@ stage.addEventListener("touchmove", (e) => {
 }, { passive: true });
 stage.addEventListener("touchend", () => pinchDist = 0);
 
+
+/* ---------------- collision ----------------
+   Avatars are circles (PERSON_R) on the floor plane. Furniture pieces are
+   axis-aligned boxes (AABBs) matching their geometry; rug/art/TV are flat
+   or wall-mounted and don't collide. Movement resolves circle-vs-AABB by
+   pushing out along the smallest penetration, so avatars slide around
+   objects instead of clipping through them. Walls clamp the circle.
+   Avatars also separate from each other (personal space). */
+function colliders(r) {
+  const W = r.width, D = r.depth, F = r.furniture, out = [];
+  const add = (cx, cz, w, d) => out.push({ x0: cx - w / 2, x1: cx + w / 2, z0: cz - d / 2, z1: cz + d / 2 });
+  if (F.sofa) add(-W / 2 + 1.15, 0.9, 1.05, 2.65);
+  if (F.table) add(0, 0.3, 1.55, 0.9);
+  if (F.lamp) add(W / 2 - 0.65, -D / 2 + 0.65, 0.42, 0.42);
+  if (F.plant) add(-W / 2 + 0.55, -D / 2 + 0.55, 0.58, 0.58);
+  if (F.shelf) add(W / 2 - 0.35, 1.2, 0.6, 1.55);
+  return out;
+}
+function resolveCollisions(r, p) {
+  const rad = PERSON_R;
+  p.x = clamp(p.x, -r.width / 2 + rad, r.width / 2 - rad);
+  p.z = clamp(p.z, -r.depth / 2 + rad, r.depth / 2 - rad);
+  for (const c of colliders(r)) {
+    const nx = clamp(p.x, c.x0, c.x1), nz = clamp(p.z, c.z0, c.z1);
+    let dx = p.x - nx, dz = p.z - nz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= rad * rad) continue;
+    if (d2 > 1e-9) {
+      const d = Math.sqrt(d2);
+      p.x = nx + (dx / d) * rad;
+      p.z = nz + (dz / d) * rad;
+    } else {
+      // centre inside the box: push out through the nearest face
+      const exits = [
+        { d: p.x - c.x0, x: c.x0 - rad, z: p.z }, { d: c.x1 - p.x, x: c.x1 + rad, z: p.z },
+        { d: p.z - c.z0, x: p.x, z: c.z0 - rad }, { d: c.z1 - p.z, x: p.x, z: c.z1 + rad },
+      ].sort((a, b) => a.d - b.d)[0];
+      p.x = exits.x; p.z = exits.z;
+    }
+  }
+  p.x = clamp(p.x, -r.width / 2 + rad, r.width / 2 - rad);
+  p.z = clamp(p.z, -r.depth / 2 + rad, r.depth / 2 - rad);
+}
+function separatePeople(r) {
+  const min = PERSON_R * 2;
+  for (let i = 0; i < r.people.length; i++)
+    for (let j = i + 1; j < r.people.length; j++) {
+      const a = r.people[i], b = r.people[j];
+      let dx = b.x - a.x, dz = b.z - a.z;
+      let d = Math.hypot(dx, dz);
+      if (d >= min) continue;
+      if (d < 1e-6) { dx = 1; dz = 0; d = 1; }
+      const push = (min - d) / 2;
+      a.x -= (dx / d) * push; a.z -= (dz / d) * push;
+      b.x += (dx / d) * push; b.z += (dz / d) * push;
+    }
+}
+function freeSpot(r) {
+  for (let tries = 0; tries < 24; tries++) {
+    const p = { x: (Math.random() - 0.5) * (r.width - 1.6), z: (Math.random() - 0.5) * (r.depth - 1.6) };
+    const before = { ...p };
+    resolveCollisions(r, p);
+    if (Math.hypot(p.x - before.x, p.z - before.z) < 0.01) return p;
+  }
+  return { x: 0, z: r.depth / 2 - 0.8 };
+}
+
 /* ---------------- main loop (30fps cap, pauses when hidden) ---------------- */
 let lastFrame = 0, lastTick = performance.now();
 function resize() {
@@ -637,16 +708,23 @@ function frame(now) {
   // gentle wander
   for (const p of r.people) {
     if (p.tx === undefined && Math.random() < dt * 0.05) {
-      p.tx = (Math.random() - 0.5) * (r.width - 3);
-      p.tz = (Math.random() - 0.5) * (r.depth - 3);
+      const spot = freeSpot(r);
+      p.tx = spot.x; p.tz = spot.z;
     }
     if (p.tx !== undefined) {
-      p.x = lerp(p.x, p.tx, dt * 0.55); p.z = lerp(p.z, p.tz, dt * 0.55);
-      if (Math.hypot(p.x - p.tx, p.z - p.tz) < 0.05) { delete p.tx; delete p.tz; }
+      const dx = p.tx - p.x, dz = p.tz - p.z, dist = Math.hypot(dx, dz);
+      const step = Math.min(dist, dt * 0.85); // walking pace ~0.85 m/s
+      if (dist > 1e-6) { p.x += (dx / dist) * step; p.z += (dz / dist) * step; }
+      if (dist < 0.06) { delete p.tx; delete p.tz; }
+      else if (p.stuckAt && Math.hypot(p.x - p.stuckAt.x, p.z - p.stuckAt.z) < 0.01) {
+        p.stuckTime = (p.stuckTime || 0) + dt;
+        if (p.stuckTime > 1.2) { delete p.tx; delete p.tz; p.stuckTime = 0; } // blocked: give up, pick a new spot later
+      } else p.stuckTime = 0;
+      p.stuckAt = { x: p.x, z: p.z };
     }
-    p.x = clamp(p.x, -r.width / 2 + 0.7, r.width / 2 - 0.7);
-    p.z = clamp(p.z, -r.depth / 2 + 0.7, r.depth / 2 - 0.7);
   }
+  separatePeople(r);
+  for (const p of r.people) resolveCollisions(r, p);
   refreshTextures(); buildGeometry(); computeMVP();
   const sun = sunState(r.time);
   const lampOn = r.lamps && r.furniture.lamp ? clamp(1 - sun.day * 1.5, 0, 1) : 0;
@@ -656,7 +734,7 @@ function frame(now) {
   gl.uniform3fv(UNI.amb, sun.amb);
   gl.uniform3fv(UNI.sunDir, sun.sunDir);
   gl.uniform3fv(UNI.sunCol, sun.sunCol);
-  gl.uniform3f(UNI.lampPos, r.width / 2 - 0.65, 1.65, -r.depth / 2 + 0.65);
+  gl.uniform3f(UNI.lampPos, r.width / 2 - 0.65, 1.45, -r.depth / 2 + 0.65);
   gl.uniform3f(UNI.lampCol, 1.15 * lampOn, 0.82 * lampOn, 0.5 * lampOn);
   gl.uniform3fv(UNI.skyTop, sun.skyTop);
   gl.uniform3fv(UNI.skyBot, sun.skyBot);
@@ -671,7 +749,7 @@ function frame(now) {
   for (const p of r.people) {
     const rec = mounted.get(p.id);
     if (!rec) continue;
-    const feet = project(p.x, 0, p.z), head = project(p.x, 1.78, p.z);
+    const feet = project(p.x, 0, p.z), head = project(p.x, AVATAR_H * FIGURE_PAD, p.z);
     if (!feet || !head) { rec.el.style.display = "none"; continue; }
     const h = clamp(feet.y - head.y, 60, viewH * 0.92);
     rec.el.style.display = "";

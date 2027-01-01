@@ -28,6 +28,11 @@ install it as a PWA. Avatars need network access to 360sona.com.
   sky colours through the windows (dawn/dusk tint, stars at night), lamps
   that take over after dark. Morning/Dusk/Night presets.
 - **Camera** — drag to orbit, scroll/pinch to zoom.
+- **Collision + proportions** — everything is in metres scaled to the
+  ~1.72 m avatar: 2.7 m ceiling, 0.85 m windowsill, 0.74 m tabletop,
+  0.45 m sofa seat. Avatars are floor-plane circles that slide around
+  furniture AABBs (sofa/table/lamp/plant/shelf), stop at walls, keep
+  personal space from each other, and only wander to reachable spots.
 
 ## Why it's light
 
