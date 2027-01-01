@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d2b26">
+<title>Sona Rooms — avatar meeting rooms</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="brand">🏠 Sona Rooms</div>
+  <nav id="rooms" aria-label="Rooms"></nav>
+  <button id="newRoom" title="New room">＋ Room</button>
+  <span class="spacer"></span>
+  <span id="clock" title="Room time"></span>
+  <button id="editBtn" aria-expanded="false">✎ Edit room</button>
+  <button id="peopleBtn" aria-expanded="true">👥 People</button>
+</header>
+<main>
+  <section id="stage">
+    <canvas id="gl"></canvas>
+    <div id="avatars"></div>
+    <div id="hint">Drag to orbit · scroll/pinch to zoom · tap an avatar to greet</div>
+    <div id="badge">Powered by <a href="https://360sona.com/devs" target="_blank" rel="noopener">360sona</a></div>
+  </section>
+  <aside id="panel">
+    <section id="peoplePane">
+      <h2>People in this room <span id="peopleCount" class="muted"></span></h2>
+      <div id="people"></div>
+      <div class="row wrap">
+        <button id="addRandom">＋ Random guest</button>
+        <button id="addStarterM">＋ Starter ♂</button>
+        <button id="addStarterF">＋ Starter ♀</button>
+        <button id="gather">◎ Gather</button>
+      </div>
+      <details>
+        <summary>Bring your own avatar</summary>
+        <p class="muted">Paste a 360sona manifest (base64) — from your saved avatar, a gamertag lookup, or the random API. It stays in this browser.</p>
+        <input id="manifestName" placeholder="Name" maxlength="24">
+        <textarea id="manifestInput" rows="3" placeholder="Manifest base64…"></textarea>
+        <button id="addManifest">Add avatar</button>
+      </details>
+      <h2>Room chat</h2>
+      <div id="chatLog" aria-live="polite"></div>
+      <form id="chatForm" class="row">
+        <select id="chatAs" aria-label="Speak as"></select>
+        <input id="chatText" placeholder="Say something…" maxlength="140" autocomplete="off">
+        <button type="submit">Say</button>
+      </form>
+      <div class="row wrap" id="emotes">
+        <button data-clip="GenericWave">👋 Wave</button>
+        <button data-clip="GenericClap">👏 Clap</button>
+        <button data-clip="idle">🧍 Idle</button>
+      </div>
+    </section>
+    <section id="editPane" hidden>
+      <h2>Edit room</h2>
+      <label>Room name <input id="rName" maxlength="32"></label>
+      <label>Flooring
+        <select id="rFloor">
+          <option value="oak">Oak wood planks</option>
+          <option value="walnut">Walnut wood planks</option>
+          <option value="tile">Ceramic tile</option>
+          <option value="carpet">Carpet</option>
+          <option value="concrete">Polished concrete</option>
+        </select>
+      </label>
+      <label>Wall paint <input type="color" id="rWall"></label>
+      <label>Accent wall <input type="color" id="rAccent"></label>
+      <label>Wall finish
+        <select id="rFinish">
+          <option value="paint">Flat paint</option>
+          <option value="stripes">Stripes</option>
+          <option value="dots">Dots</option>
+        </select>
+      </label>
+      <label>Windows <span id="winVal"></span>
+        <input type="range" id="rWindows" min="0" max="4" step="1">
+      </label>
+      <label>Window size <input type="range" id="rWinSize" min="0.6" max="1.6" step="0.1"></label>
+      <label>Room width <input type="range" id="rWidth" min="5" max="11" step="0.5"></label>
+      <label>Room depth <input type="range" id="rDepth" min="4" max="9" step="0.5"></label>
+      <h3>Day / night</h3>
+      <label>Time <span id="timeVal"></span>
+        <input type="range" id="rTime" min="0" max="24" step="0.1">
+      </label>
+      <label class="check"><input type="checkbox" id="rCycle"> Run day/night cycle</label>
+      <label>Cycle speed <input type="range" id="rCycleSpeed" min="0.1" max="4" step="0.1"></label>
+      <label class="check"><input type="checkbox" id="rLamps"> Lamps on at night</label>
+      <h3>Furniture</h3>
+      <div id="furniture" class="checks"></div>
+      <div class="row wrap">
+        <button id="presetDay">☀️ Morning</button>
+        <button id="presetDusk">🌇 Dusk</button>
+        <button id="presetNight">🌙 Night</button>
+      </div>
+      <button id="deleteRoom" class="danger">Delete this room</button>
+      <p class="muted">Rooms, paint, flooring and guests save automatically in this browser. The room is one tiny WebGL canvas with procedural textures — no model downloads for the room itself.</p>
+    </section>
+  </aside>
+</main>
+<script src="https://360sona.com/sona-runtime.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

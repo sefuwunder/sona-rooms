@@ -1,0 +1,53 @@
+# Sona Rooms
+
+A low-memory / light-resource 3D room editor PWA where
+[360sona](https://360sona.com/devs) avatars meet each other in different rooms.
+
+## Run
+
+```bash
+bun server.ts        # http://localhost:3061 (PORT env to change)
+```
+
+Any static host works too — serve `public/` over HTTPS (or localhost) and
+install it as a PWA. Avatars need network access to 360sona.com.
+
+## What's in it
+
+- **Rooms** — multiple named rooms (Living Room / Studio / Cabin presets),
+  create/delete, everything saved in `localStorage`.
+- **Meeting** — up to 8 live 360sona avatars per room: random guests
+  (`/sona/v1/avatar/random`, plain style), starter avatars, or bring your own
+  by pasting a manifest. Avatars wander, gather in a circle, wave/clap, and
+  speak with chat bubbles + a room chat log. Tap an avatar to greet it.
+- **Editor** — flooring (oak/walnut wood planks, ceramic tile, carpet,
+  polished concrete), wall paint + accent wall + finish (flat/stripes/dots),
+  window count and size, room width/depth, furniture toggles
+  (sofa, table, rug, lamp, plant, shelf with books, TV, art).
+- **Day/night cycle** — time slider, auto cycle with speed, sun position and
+  sky colours through the windows (dawn/dusk tint, stars at night), lamps
+  that take over after dark. Morning/Dusk/Night presets.
+- **Camera** — drag to orbit, scroll/pinch to zoom.
+
+## Why it's light
+
+- The room is one hand-rolled WebGL canvas: flat-shaded boxes and procedural
+  canvas textures (wood grain, tile, carpet noise). No three.js, no model or
+  texture downloads for the room; total app shell ≈ 45 KB.
+- Avatars use the official no-key live runtime
+  (`https://360sona.com/sona-runtime.js`, transparent figure per guest),
+  capped at 8 per room and destroyed on room switch.
+- Rendering caps at 30 fps and 1.75× device pixel ratio, pauses when the
+  tab is hidden, and the service worker caches only the app shell.
+
+## Notes / limits
+
+- The multi-avatar Renderer SDK (`SonaRenderer`, one canvas, your camera)
+  needs a 360sona app id + licence acceptance + registered origins, so this
+  uses the no-key live-avatar runtime as projected billboards instead. With
+  an app id, swapping the avatar layer to true in-scene 3D is the upgrade path.
+- Gamertag lookup and sign-in also need an app id; pasting a manifest works
+  today with no key.
+- Chat is local to the room/browser (no server, no multiplayer sync yet).
+- "Powered by 360sona" badge is shown, per the SDK's free-use condition.
+  Fan-made; not affiliated with Microsoft or 360sona.

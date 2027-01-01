@@ -1,0 +1,1 @@
+{ "name": "sona-rooms", "version": "1.0.0", "description": "Lightweight 3D meeting rooms for 360sona avatars (PWA)", "type": "module", "scripts": { "start": "bun server.ts" } }
